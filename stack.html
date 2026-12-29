@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stack and its applications</title>
+<style>
+:root{color-scheme:light;--bg:#eef3f1;--panel:#fff;--ink:#14322f;--muted:#5b716e;--line:#c3d3cf;--accent:#1f6f66;--on:#fff;--visit:#f2b134;--found:#2f9e58;--del:#d64550}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1f1d;--panel:#172d2a;--ink:#e3f0ed;--muted:#94aca8;--line:#2f4a46;--accent:#5cc2b4;--on:#082421}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:20px}
+h1{font:700 2rem/1.2 Georgia,serif;margin:0 0 4px}
+p{margin:0 0 14px;color:var(--muted)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+input,button,select{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+input[type=number]{width:120px}
+button{cursor:pointer}
+button.main{background:var(--accent);color:var(--on);border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--visit);outline-offset:2px}
+.stage{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:auto;min-height:320px}
+svg{display:block;margin:auto}
+line{stroke:var(--line);stroke-width:2}
+circle{fill:var(--panel);stroke:var(--accent);stroke-width:2.5;transition:fill .2s}
+text{fill:var(--ink);font-weight:600;font-size:14px;text-anchor:middle;dominant-baseline:central}
+.visit circle{fill:var(--visit)}.found circle{fill:var(--found)}.del circle{fill:var(--del)}
+.visit text,.found text,.del text{fill:#111}
+#status{margin:12px 0;padding:10px 14px;border-left:4px solid var(--accent);background:var(--panel);color:var(--ink);min-height:46px}
+#stats{display:flex;flex-wrap:wrap;gap:20px;color:var(--muted)}
+#stats b{color:var(--ink)}
+nav a{color:var(--accent);padding:4px 2px;margin-right:12px}nav a[aria-current]{color:var(--ink);font-weight:700;text-decoration:none;border-bottom:3px solid var(--accent)}
+input[type=text]{flex:1;min-width:200px}
+h2{font:700 1.2rem Georgia,serif;margin:22px 0 8px}
+.wrap{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
+.wrap>div:last-child{flex:1;min-width:260px}
+#stack{width:180px;height:380px;overflow:auto;display:flex;flex-direction:column-reverse;gap:4px;padding:8px;border:3px solid var(--accent);border-top:0;border-radius:0 0 12px 12px;background:var(--panel)}
+.item{flex:none;text-align:center;padding:6px;border-radius:5px;background:var(--accent);color:var(--on);font-weight:700}
+.item:last-child{background:var(--visit);color:#111}
+#output{font:700 1.2rem ui-monospace,monospace;min-height:30px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<nav class="row"><a href="index.html">Binary search tree</a><a href="stack.html" aria-current="page">Stack</a></nav>
+<h1>Stack</h1>
+<p>Last in, first out: items are added and removed only at the top (highlighted).</p>
+<div class="wrap">
+<div><div id="stack" aria-label="Stack, bottom to top"></div><p id="size"></p></div>
+<div>
+<h2>Basic operations</h2>
+<div class="row">
+<input id="val" type="text" maxlength="12" placeholder="Value" aria-label="Value">
+<button class="main op" data-op="push">Push</button><button class="op" data-op="pop">Pop</button>
+<button class="op" data-op="peek">Peek</button><button class="op" data-op="clear">Clear</button>
+</div>
+<h2>Applications</h2>
+<div class="row">
+<select id="app" class="op" aria-label="Application">
+<option value="brackets">Balanced brackets</option>
+<option value="reverse">Reverse a string</option>
+<option value="postfix">Evaluate postfix</option>
+<option value="convert">Infix to postfix</option>
+</select>
+<label>Speed <input id="speed" type="range" min="1" max="10" value="5"></label>
+</div>
+<div class="row"><input id="expr" type="text" maxlength="60" aria-label="Input for application"><button class="main op" data-op="start">Run</button></div>
+<p id="hint"></p>
+<div id="status" aria-live="polite">Push a value or run an application.</div>
+<div id="output"></div>
+</div>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let stack = [];
+const say = m => $('status').textContent = m;
+const out = m => $('output').textContent = m;
+const wait = () => new Promise(r => setTimeout(r, 1100 - $('speed').value * 100));
+function draw(){
+  $('stack').replaceChildren(...stack.map(v => {
+    const d = document.createElement('div'); d.className = 'item'; d.textContent = v; return d;
+  }));
+  $('size').textContent = 'Size: ' + stack.length;
+}
+async function step(msg){ draw(); say(msg); await wait(); }
+async function push(v, msg){ stack.push(v); await step(msg || 'Pushed ' + v); }
+async function pop(msg){ const v = stack.pop(); await step(msg || 'Popped ' + v); return v; }
+const top = () => stack[stack.length - 1];
+
+const apps = {
+  brackets: {sample:'{[(a+b)*c]-d}', hint:'Opening brackets are pushed. Each closing bracket must match the top.',
+    async run(s){
+      const pair = {')':'(', ']':'[', '}':'{'};
+      for(const c of s){
+        if('([{'.includes(c)) await push(c);
+        else if(pair[c]){
+          if(top() !== pair[c]) return say('Not balanced: ' + c + ' has no matching opener on top.');
+          await pop(c + ' matches ' + pair[c] + ', so pop it.');
+        }
+      }
+      say(stack.length ? 'Not balanced: some brackets were never closed.' : 'Balanced.');
+    }},
+  reverse: {sample:'STACK', hint:'Push every character, then pop them all.',
+    async run(s){
+      for(const c of s) await push(c);
+      let r = '';
+      while(stack.length){ r += top(); out(r); await pop(); }
+      say('Reversed: ' + r);
+    }},
+  postfix: {sample:'5 3 + 8 2 - *', hint:'Separate tokens with spaces. Operators: + - * /',
+    async run(s){
+      for(const t of s.trim().split(/\s+/)){
+        if(Number.isFinite(Number(t))) await push(Number(t));
+        else if(['+','-','*','/'].includes(t) && stack.length > 1){
+          const b = await pop(), a = await pop();
+          const r = t === '+' ? a+b : t === '-' ? a-b : t === '*' ? a*b : a/b;
+          if(!Number.isFinite(r)) return say('Cannot divide by zero.');
+          await push(+r.toFixed(4), a + ' ' + t + ' ' + b + ' = ' + +r.toFixed(4) + ', push the result.');
+        } else return say('Invalid expression at "' + t + '".');
+      }
+      if(stack.length !== 1) return say('Invalid expression: operands are left over.');
+      out('Result: ' + top()); say('Done.');
+    }},
+  convert: {sample:'a+b*(c-d)/e', hint:'Use letters or numbers with + - * / ^ and parentheses.',
+    async run(s){
+      const tokens = s.match(/[A-Za-z0-9.]+|\S/g) || [];
+      const prec = {'+':1, '-':1, '*':2, '/':2, '^':3};
+      const res = [];
+      const emit = t => { res.push(t); out('Postfix: ' + res.join(' ')); };
+      let needOperand = true;
+      const bad = () => say('Invalid expression. Check operators and parentheses.');
+      for(const t of tokens){
+        if(/^[A-Za-z0-9.]+$/.test(t)){
+          if(!needOperand) return bad();
+          needOperand = false; emit(t); await step(t + ' is an operand, so add it to the output.');
+        } else if(t === '('){
+          if(!needOperand) return bad();
+          await push(t);
+        } else if(t === ')'){
+          if(needOperand) return bad();
+          while(stack.length && top() !== '('){ emit(top()); await pop(); }
+          if(!stack.length) return bad();
+          await pop('Discard the matching (.');
+        } else if(prec[t]){
+          if(needOperand) return bad();
+          // ^ is right associative, so equal precedence stays on the stack
+          while(stack.length && top() !== '(' && (prec[top()] > prec[t] || (prec[top()] === prec[t] && t !== '^'))){ emit(top()); await pop(); }
+          await push(t); needOperand = true;
+        } else return bad();
+      }
+      if(needOperand || stack.includes('(')) return bad();
+      while(stack.length){ emit(top()); await pop(); }
+      say('Conversion complete.');
+    }}
+};
+
+function choose(){
+  const a = apps[$('app').value];
+  $('expr').value = a.sample; $('hint').textContent = a.hint; out('');
+}
+const actions = {
+  async push(){
+    const v = $('val').value.trim();
+    if(!v) return say('Enter a value to push.');
+    if(stack.length >= 30) return say('Stack overflow: this demo holds 30 items.');
+    await push(v); $('val').value = ''; $('val').focus();
+  },
+  async pop(){ stack.length ? await pop() : say('Stack underflow: nothing to pop.'); },
+  peek(){ say(stack.length ? 'Top item: ' + top() : 'The stack is empty.'); },
+  clear(){ stack = []; draw(); out(''); say('Stack cleared.'); },
+  async start(){
+    if(!$('expr').value.trim()) return say('Enter some input first.');
+    stack = []; draw(); out('');
+    await apps[$('app').value].run($('expr').value);
+  }
+};
+async function run(op){
+  const controls = document.querySelectorAll('.op');
+  if(controls[0].disabled) return;
+  controls.forEach(c => c.disabled = true);
+  await actions[op]();
+  controls.forEach(c => c.disabled = false);
+}
+document.querySelectorAll('button.op').forEach(b => b.onclick = () => run(b.dataset.op));
+$('val').onkeydown = e => { if(e.key === 'Enter') run('push'); };
+$('expr').onkeydown = e => { if(e.key === 'Enter') run('start'); };
+$('app').onchange = choose;
+choose(); draw();
+</script>
+</body>
+</html>
