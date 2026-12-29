@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Binary search tree visualizer</title>
+<style>
+:root{color-scheme:light;--bg:#eef3f1;--panel:#fff;--ink:#14322f;--muted:#5b716e;--line:#c3d3cf;--accent:#1f6f66;--on:#fff;--visit:#f2b134;--found:#2f9e58;--del:#d64550}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1f1d;--panel:#172d2a;--ink:#e3f0ed;--muted:#94aca8;--line:#2f4a46;--accent:#5cc2b4;--on:#082421}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:20px}
+h1{font:700 2rem/1.2 Georgia,serif;margin:0 0 4px}
+p{margin:0 0 14px;color:var(--muted)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+input,button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+input[type=number]{width:120px}
+button{cursor:pointer}
+button.main{background:var(--accent);color:var(--on);border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--visit);outline-offset:2px}
+.stage{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:auto;min-height:320px}
+svg{display:block;margin:auto}
+line{stroke:var(--line);stroke-width:2}
+circle{fill:var(--panel);stroke:var(--accent);stroke-width:2.5;transition:fill .2s}
+text{fill:var(--ink);font-weight:600;font-size:14px;text-anchor:middle;dominant-baseline:central}
+.visit circle{fill:var(--visit)}.found circle{fill:var(--found)}.del circle{fill:var(--del)}
+.visit text,.found text,.del text{fill:#111}
+#status{margin:12px 0;padding:10px 14px;border-left:4px solid var(--accent);background:var(--panel);color:var(--ink);min-height:46px}
+#stats{display:flex;flex-wrap:wrap;gap:20px;color:var(--muted)}
+#stats b{color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<h1>Binary search tree</h1>
+<p>Smaller values go left, larger values go right. Enter a number and watch the path each operation takes.</p>
+
+<div class="row">
+  <input id="val" type="number" placeholder="Value" aria-label="Value">
+  <button class="main op" data-op="insert">Insert</button>
+  <button class="op" data-op="search">Search</button>
+  <button class="op" data-op="remove">Delete</button>
+  <button class="op" data-op="min">Find min</button>
+  <button class="op" data-op="max">Find max</button>
+</div>
+<div class="row">
+  <button class="op" data-op="inorder">Inorder</button>
+  <button class="op" data-op="preorder">Preorder</button>
+  <button class="op" data-op="postorder">Postorder</button>
+  <button class="op" data-op="levelorder">Level order</button>
+  <button class="op" data-op="random">Random tree</button>
+  <button class="op" data-op="clear">Clear</button>
+  <label>Speed <input id="speed" type="range" min="1" max="10" value="5"></label>
+</div>
+
+<div class="stage"><svg id="svg" role="img" aria-label="Tree diagram"></svg></div>
+<div id="status" aria-live="polite">Insert a value to begin.</div>
+<div id="stats"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let root = null;
+const node = v => ({v, left:null, right:null});
+const say = m => $('status').textContent = m;
+const wait = () => new Promise(r => setTimeout(r, 1100 - $('speed').value * 100));
+
+function add(v){
+  if(!root){ root = node(v); return true; }
+  let n = root;
+  while(true){
+    if(v === n.v) return false;
+    const side = v < n.v ? 'left' : 'right';
+    if(!n[side]){ n[side] = node(v); return true; }
+    n = n[side];
+  }
+}
+
+function height(n){ return n ? 1 + Math.max(height(n.left), height(n.right)) : 0; }
+function count(n){ return n ? 1 + count(n.left) + count(n.right) : 0; }
+
+function draw(){
+  // x comes from inorder position, y from depth, so nodes never overlap
+  let i = 0;
+  (function place(n, d){
+    if(!n) return;
+    place(n.left, d+1);
+    n.x = 30 + i++ * 42; n.y = 34 + d * 66;
+    place(n.right, d+1);
+  })(root, 0);
+  const w = Math.max(i * 42 + 18, 100), h = Math.max(height(root) * 66 + 10, 320);
+  let lines = '', dots = '';
+  (function walk(n){
+    if(!n) return;
+    for(const c of [n.left, n.right]) if(c){
+      lines += `<line x1="${n.x}" y1="${n.y}" x2="${c.x}" y2="${c.y}"/>`;
+      walk(c);
+    }
+    dots += `<g id="n${n.v}"><circle cx="${n.x}" cy="${n.y}" r="20"/><text x="${n.x}" y="${n.y}">${n.v}</text></g>`;
+  })(root);
+  const svg = $('svg');
+  svg.setAttribute('width', w); svg.setAttribute('height', h);
+  svg.innerHTML = lines + dots;
+  $('stats').innerHTML = `<span>Nodes: <b>${count(root)}</b></span><span>Height (levels): <b>${height(root)}</b></span>`;
+}
+
+async function mark(n, cls, msg){
+  const el = $('n' + n.v);
+  el.setAttribute('class', cls);
+  el.scrollIntoView({block:'nearest', inline:'nearest'});
+  if(msg) say(msg);
+  await wait();
+}
+
+// Walks toward v, highlighting each comparison
+async function find(v){
+  let n = root, parent = null, steps = 0;
+  while(n){
+    steps++;
+    if(v === n.v) return {n, parent, steps};
+    const dir = v < n.v ? 'left' : 'right';
+    await mark(n, 'visit', `${v} is ${v < n.v ? 'smaller' : 'larger'} than ${n.v}, go ${dir}.`);
+    parent = n; n = n[dir];
+  }
+  return {n:null, parent, steps};
+}
+
+const ops = {
+  async insert(v){
+    const r = await find(v);
+    if(r.n){ await mark(r.n, 'found'); return say(`${v} is already in the tree. Duplicates are not added.`); }
+    add(v); draw();
+    await mark({v}, 'found');
+    say(`Inserted ${v}.`);
+  },
+  async search(v){
+    const r = await find(v);
+    if(!r.n) return say(`${v} is not in the tree (${r.steps} comparisons).`);
+    await mark(r.n, 'found', `Found ${v} after ${r.steps} comparisons.`);
+  },
+  async remove(v){
+    let {n, parent} = await find(v);
+    if(!n) return say(`${v} is not in the tree, so nothing was deleted.`);
+    await mark(n, 'del', `Found ${v}.`);
+    let note = '';
+    if(n.left && n.right){
+      let s = n.right, sp = n;
+      await mark(s, 'visit', `${v} has two children. Look for the smallest value in its right subtree.`);
+      while(s.left){ sp = s; s = s.left; await mark(s, 'visit'); }
+      await mark(s, 'found', `${s.v} is the inorder successor. It takes the place of ${v}.`);
+      n.v = s.v; n = s; parent = sp;
+      note = ` Its successor ${s.v} replaced it.`;
+    }
+    const child = n.left || n.right;
+    if(!parent) root = child;
+    else if(parent.left === n) parent.left = child;
+    else parent.right = child;
+    draw();
+    say(`Deleted ${v}.${note}`);
+  },
+  async extreme(dir, name){
+    let n = root;
+    while(n[dir]){ await mark(n, 'visit', `Keep going ${dir}.`); n = n[dir]; }
+    await mark(n, 'found', `The ${name} value is ${n.v}.`);
+  },
+  min(){ return this.extreme('left', 'minimum'); },
+  max(){ return this.extreme('right', 'maximum'); },
+  async traverse(name, list){
+    const out = [];
+    for(const n of list){
+      out.push(n.v);
+      await mark(n, 'found', `${name}: ${out.join(', ')}`);
+    }
+  },
+  depthFirst(order){
+    const list = [];
+    (function go(n){
+      if(!n) return;
+      if(order === 0) list.push(n);
+      go(n.left);
+      if(order === 1) list.push(n);
+      go(n.right);
+      if(order === 2) list.push(n);
+    })(root);
+    return list;
+  },
+  preorder(){ return this.traverse('Preorder', this.depthFirst(0)); },
+  inorder(){ return this.traverse('Inorder', this.depthFirst(1)); },
+  postorder(){ return this.traverse('Postorder', this.depthFirst(2)); },
+  levelorder(){
+    const q = [root];
+    for(let i = 0; i < q.length; i++) for(const c of [q[i].left, q[i].right]) if(c) q.push(c);
+    return this.traverse('Level order', q);
+  },
+  random(){
+    root = null;
+    while(count(root) < 12) add(1 + Math.floor(Math.random() * 99));
+    draw(); say('Built a random tree with 12 nodes.');
+  },
+  clear(){ root = null; draw(); say('Tree cleared. Insert a value to begin.'); }
+};
+
+async function run(op){
+  const needsValue = ['insert','search','remove'].includes(op);
+  const raw = $('val').value.trim(), v = Number(raw);
+  if(needsValue && (!raw || !Number.isInteger(v) || Math.abs(v) > 9999)){
+    return say('Enter a whole number between -9999 and 9999.');
+  }
+  if(!root && !['insert','random','clear'].includes(op)) return say('The tree is empty. Insert a value first.');
+  const buttons = document.querySelectorAll('.op');
+  buttons.forEach(b => b.disabled = true);
+  draw();
+  await ops[op](v);
+  buttons.forEach(b => b.disabled = false);
+  if(needsValue){ $('val').value = ''; $('val').focus(); }
+}
+
+document.querySelectorAll('.op').forEach(b => b.onclick = () => run(b.dataset.op));
+$('val').onkeydown = e => {
+  if(e.key === 'Enter' && !document.querySelector('.op').disabled) run('insert');
+};
+
+[50,30,70,20,40,60,80].forEach(add);
+draw();
+</script>
+</body>
+</html>
